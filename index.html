@@ -16,7 +16,7 @@
 </main><script>
 (function(){
 "use strict";
-var $=function(id){return document.getElementById(id)}, photos=[],rows=[];
+var $=function(id){return document.getElementById(id)}, photos=[],rows=[]; window.__chorusPreparedRows=rows;
 var rates={gav:57.5,itt:80.5,pj:34.5,pn:45.17,pfd:42.12,pfn:52.79},names={gav:"GAV",itt:"ITT",pj:"Prélèvement jour",pn:"Prélèvement nuit",pfd:"Prélèvement férié jour",pfn:"Prélèvement férié nuit"};
 function money(n){return n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"})}
 function say(id,t){$(id).textContent=t}
@@ -128,7 +128,7 @@ async function generate(selected,issue,iban){
 }
 try{$("iban").value=localStorage.getItem("chorus_iban_actif_v1")||""}catch(e){};
 exportButton.onclick=async function(){
- const selected=rows.filter(r=>r.selected),iban=$("iban").value.replace(/\s+/g,"").toUpperCase(),issue=$("issue").value;
+ const selected=(window.__chorusPreparedRows||[]).filter(r=>r.selected),iban=$("iban").value.replace(/\s+/g,"").toUpperCase(),issue=$("issue").value;
  if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
  if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
  if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV et ITT.";

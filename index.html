@@ -11,7 +11,7 @@
 <h4>Justificatifs</h4><p class="muted">Sur iPad, prends une photo à la fois. Chaque prise de vue s'ajoute à la liste ci-dessous.</p>
 <div class="row"><button id="cameraBtn" type="button">Prendre une photo</button><button id="filesBtn" type="button" class="secondary">Choisir des fichiers</button><input id="camera" type="file" accept="image/*" capture="environment" style="display:none"><input id="files" type="file" accept="image/*,.pdf,application/pdf" multiple style="display:none"></div>
 <p id="countPhotos"><strong>0 justificatif</strong></p><ol id="photos"></ol><div class="row"><button id="add" type="button">+ Ajouter la réquisition</button><button id="clear" class="secondary" type="button">Effacer le formulaire</button></div><p id="addStatus" role="status"></p></section>
-<section class="card"><h3>Réquisitions préparées : <span id="nb">0</span></h3><div class="row"><button id="all" class="secondary">Tout sélectionner</button><button id="none" class="secondary">Tout désélectionner</button></div><div class="scroll"><table><thead><tr><th>Choix</th><th>Référence</th><th>Date</th><th>Tribunal</th><th>Acte</th><th>Montant</th><th>Pièces</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section class="card"><h3>Réquisitions préparées : <span id="nb">0</span></h3><div class="row"><button id="all" class="secondary">Tout sélectionner</button><button id="none" class="secondary">Tout désélectionner</button><button id="resetSession" class="secondary" type="button">Terminer et effacer la session</button></div><div class="scroll"><table><thead><tr><th>Choix</th><th>Référence</th><th>Date</th><th>Tribunal</th><th>Acte</th><th>Montant</th><th>Pièces</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
 <section class="card"><h3>Préparer un mémoire groupé</h3><p><strong id="summary">0 réquisition — 0,00 €</strong></p><div class="grid"><div><label for="issue">Date d'émission</label><input id="issue" type="date"></div></div><div class="row"><button id="export" type="button">Exporter le récapitulatif de test</button></div><p id="exportStatus" role="status"></p><p class="muted">Cette version permet de vérifier les photos et l'enregistrement sur Safari. Le récapitulatif exporté est un fichier JSON de contrôle, pas un XML à déposer sur Chorus Pro. Le générateur XML avec PDF devra être réintégré après validation de l'interface.</p></section>
 </main><script>
 (function(){
@@ -32,6 +32,7 @@ $("add").onclick=function(){try{var ref=$("ref").value.trim(),date=$("date").val
 $("clear").onclick=function(){$("ref").value="";photos=[];updatePhotos();say("addStatus","Formulaire effacé.")};
 $("all").onclick=function(){rows.forEach(function(r){r.selected=true});render()};
 $("none").onclick=function(){rows.forEach(function(r){r.selected=false});render()};
+$("resetSession").onclick=function(){if(!confirm("Effacer toutes les réquisitions et photos de cette session ? Les XML déjà téléchargés resteront sur l’appareil."))return;rows.length=0;photos=[];$("ref").value="";updatePhotos();render();say("addStatus","Session effacée.");say("exportStatus","");};
 $("export").onclick=function(){try{var selected=rows.filter(function(r){return r.selected});if(!selected.length){say("exportStatus","Sélectionne au moins une réquisition.");return}if(new Set(selected.map(function(r){return r.court})).size!==1){say("exportStatus","Un mémoire doit concerner un seul tribunal.");return}var obj={avertissement:"CONTROLE UNIQUEMENT — PAS UN XML CHORUS",dateEmission:$("issue").value,tribunal:selected[0].court,requisitions:selected.map(function(r){return {reference:r.ref,date:r.date,acte:r.act,montant:rates[r.act],nomsPieces:r.photos.map(function(f){return f.name})}})};var url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="CHORUS_CONTROLE.json";a.click();setTimeout(function(){URL.revokeObjectURL(url)},5000);say("exportStatus","Récapitulatif de contrôle téléchargé (sans photographies).")}catch(e){say("exportStatus","Erreur : "+e.message)}};
 var now=new Date(),date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");$("date").value=date;$("issue").value=date;updatePhotos();render();say("state","✓ Application chargée — les boutons et l'appareil photo peuvent être testés.");$("state").className="status ok";
 })();
@@ -42,7 +43,7 @@ var now=new Date(),date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"
 const $=id=>document.getElementById(id);
 const exportButton=$("export");
 const info=document.createElement("div");
-info.innerHTML='<div class="grid"><div><label for="iban">IBAN actif de l’association (enregistré sur cet iPad)</label><input id="iban" autocomplete="off" spellcheck="false" placeholder="FR…"><small>Enregistré uniquement dans Safari sur cet appareil, jamais transmis à GitHub. Une seule saisie initiale est nécessaire. Attention : le stockage local du navigateur n’est pas chiffré et peut être effacé.</small></div></div><p class="muted">Export XML FSO1120A avec pièces PDF intégrées dans des ZIP. Modèle de référence : XML groupé de 3 réquisitions intégré par Chorus Pro le 28/11/2026 (TJ Chalon, GAV).</p>';
+info.innerHTML='<p class="muted">Coordonnées bancaires intégrées au modèle XML accepté : aucune saisie nécessaire. Les justificatifs restent sur cet appareil pendant la session. Le XML téléchargé contient les pièces médicales : utilisez un canal de transmission professionnel sécurisé.</p>';
 exportButton.parentNode.parentNode.insertBefore(info,exportButton.parentNode);
 exportButton.textContent="Générer le XML avec justificatifs";
 const oldHint=$("exportStatus").nextElementSibling;
@@ -92,6 +93,8 @@ const escape=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/
 const c=(tag,v)=>"<cbc:"+tag+">"+escape(v)+"</cbc:"+tag+">";
 const amt=(tag,v)=>'<cbc:'+tag+' currencyID="EUR">'+Number(v).toFixed(2)+'</cbc:'+tag+'>';
 const rates={gav:57.50,itt:80.50},codes={gav:"016601010514",itt:"016601010516"};
+// Compte actif issu du XML groupé intégré. Cette valeur est visible dans le dépôt public.
+const ASSOCIATION_IBAN="FR7616958000018152617717732";
 // Référence métier : CHORUS_GROUPE_3_REQUISITIONS_MODELE_VALIDE.xml, intégré dans Chorus Pro le 28/11/2026.
 // Ne pas modifier les blocs UBL ci-dessous sans comparaison avec ce XML validé.
 function makeID(){const b=new Uint8Array(5);crypto.getRandomValues(b);return "AMSU"+new Date().getFullYear().toString().slice(-2)+Array.from(b,v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}
@@ -99,7 +102,7 @@ function line(r,i){
  const amount=rates[r.act],label=r.act==="gav"?"Examen médical de GAV - pénal - poursuite":"Examen médical victime / ITT - pénal - poursuite";
  return "<cac:InvoiceLine>"+c("ID",i+1)+c("Note",r.ref)+c("InvoicedQuantity",1)+amt("LineExtensionAmount",amount)+
  '<cac:DocumentReference>'+c("ID","")+'</cac:DocumentReference>'+
- '<cac:TaxTotal>'+amt("TaxAmount",0)+'<cac:TaxSubtotal>'+amt("TaxableAmount",amount)+amt("TaxAmount",0)+'<cac:TaxCategory>'+c("Percent",0)+'<cac:TaxScheme></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>'+
+ '<cac:TaxTotal>'+amt("TaxAmount",0)+'<cac:TaxSubtotal>'+amt("TaxableAmount",amount)+amt("TaxAmount",0)+'<cac:TaxCategory>'+c("Percent",0)+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>'+
  '<cac:Item>'+c("Description",codes[r.act])+c("Name",label)+'<cac:ClassifiedTaxCategory>'+c("Percent",0)+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>'+
  '<cac:Price>'+amt("PriceAmount",amount)+c("BaseQuantity",1)+'</cac:Price>'+
  '<cac:DeliveryTerms><cac:DeliveryLocation>'+c("ID","OFFICIER_POL_JUD")+c("Description","Officier de Police Judiciaire")+'<cac:ValidityPeriod>'+c("StartDate",r.date)+c("EndDate",r.date)+'</cac:ValidityPeriod></cac:DeliveryLocation></cac:DeliveryTerms></cac:InvoiceLine>';
@@ -120,7 +123,7 @@ async function generate(selected,issue,iban){
  '<cac:InvoicePeriod>'+c("StartDate",dates[0])+c("EndDate",dates[dates.length-1])+c("Description","Prestations de frais de justice - réquisitions médicales")+'</cac:InvoicePeriod>'+
  '<cac:OrderReference>'+c("ID","R92")+c("CustomerReference","Article R 92 CPP (procédure pénale)")+'</cac:OrderReference>'+
  '<cac:ContractDocumentReference>'+c("ID","")+c("DocumentTypeCode","Engagement")+'</cac:ContractDocumentReference>'+docs+
- '<cac:AccountingSupplierParty>'+c("AdditionalAccountID","EXPERT_MEDICAL")+'<cac:Party><cac:PartyIdentification><cbc:ID schemeName="1">91978226800016</cbc:ID></cac:PartyIdentification><cac:PartyName>'+c("Name","ASSOCIATION DES MEDECINS DU SERVICE D\'URGENCE DU CH WILLIAM MOREY")+'</cac:PartyName><cac:PostalAddress>'+c("CityName","Chalon-sur-Saône")+c("PostalZone","71100")+'<cac:AddressLine>'+c("Line","4 rue Capitaine Drillien")+'</cac:AddressLine><cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:PostalAddress><cac:PartyTaxScheme>'+c("ExemptionReason","Art 261 4-1 du CGI")+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:PartyTaxScheme><cac:PartyLegalEntity>'+c("RegistrationName","ASSOCIATION DES MEDECINS DU SERVICE D\'URGENCE DU CH WILLIAM MOREY")+c("CompanyID","91978226800016")+'<cac:RegistrationAddress>'+c("CityName","Chalon-sur-Saône")+c("PostalZone","71100")+'<cac:AddressLine></cac:AddressLine><cac:Country></cac:Country></cac:RegistrationAddress></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>'+
+ '<cac:AccountingSupplierParty>'+c("AdditionalAccountID","EXPERT_MEDICAL")+'<cac:Party><cac:PartyIdentification><cbc:ID schemeName="1">91978226800016</cbc:ID></cac:PartyIdentification><cac:PartyName>'+c("Name","ASSOCIATION DES MEDECINS DU SERVICE D\'URGENCE DU CH WILLIAM MOREY")+'</cac:PartyName><cac:PostalAddress>'+c("CityName","Chalon-sur-Saône")+c("PostalZone","71100")+'<cac:AddressLine>'+c("Line","4 rue Capitaine Drillien")+'</cac:AddressLine><cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:PostalAddress><cac:PartyTaxScheme>'+c("ExemptionReason","Art 261 4-1 du CGI")+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:PartyTaxScheme><cac:PartyLegalEntity>'+c("RegistrationName","ASSOCIATION DES MEDECINS DU SERVICE D\'URGENCE DU CH WILLIAM MOREY")+c("CompanyID","91978226800016")+'<cac:RegistrationAddress>'+c("CityName","Chalon-sur-Saône")+c("PostalZone","71100")+'<cac:AddressLine>'+c("Line","4 rue Capitaine Drillien")+'</cac:AddressLine><cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:RegistrationAddress></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty>'+
  '<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeName="1">11000201100044</cbc:ID></cac:PartyIdentification><cac:PartyName>'+c("Name","DSJPFGU021")+'</cac:PartyName><cac:PostalAddress>'+c("CityName","Chalon-sur-Saone")+c("PostalZone","71331")+'<cac:AddressLine>'+c("Line","Rue Emiland Menand")+'</cac:AddressLine><cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:PostalAddress><cac:PartyTaxScheme><cbc:CompanyID schemeName="Num TVA intra-communautaire">FR29172101115</cbc:CompanyID><cac:TaxScheme>'+c("TaxTypeCode","TVA DEBIT")+'</cac:TaxScheme></cac:PartyTaxScheme></cac:Party></cac:AccountingCustomerParty>'+
  '<cac:Delivery><cac:DeliveryLocation>'+c("ID",code)+c("Description",court==="chalon"?"Tribunal Judiciaire de Chalon-sur-Saône":"Tribunal Judiciaire de Mâcon")+'<cac:Address>'+c("CityName",court==="chalon"?"Chalon-sur-Saône":"Mâcon")+c("PostalZone",court==="chalon"?"71331":"71000")+'<cac:AddressLine>'+c("Line",court==="chalon"?"Rue Emiland Menand":"Adresse à confirmer")+'</cac:AddressLine><cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:Address></cac:DeliveryLocation></cac:Delivery>'+
  '<cac:PaymentMeans><cbc:PaymentMeansCode listID="UN/ECE/4461 Subset" listAgencyID="NES" listAgencyName="Northern European Subset" listName="Payment Means">30</cbc:PaymentMeansCode>'+c("PaymentChannelCode","IBAN")+'<cac:PayeeFinancialAccount>'+c("ID",iban)+'</cac:PayeeFinancialAccount></cac:PaymentMeans>'+
@@ -130,18 +133,17 @@ async function generate(selected,issue,iban){
  const parsed=new DOMParser().parseFromString(xml,"application/xml");if(parsed.querySelector("parsererror"))throw Error("Le document XML produit n'est pas bien formé");
  return {id,xml};
 }
-try{$("iban").value=localStorage.getItem("chorus_iban_actif_v1")||""}catch(e){};
+
 exportButton.onclick=async function(){
- const selected=(window.__chorusPreparedRows||[]).filter(r=>r.selected),iban=$("iban").value.replace(/\s+/g,"").toUpperCase(),issue=$("issue").value;
+ const selected=(window.__chorusPreparedRows||[]).filter(r=>r.selected),iban=ASSOCIATION_IBAN,issue=$("issue").value;
  if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
  if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
  if(selected[0].court!=="chalon")return $("exportStatus").textContent="Export Mâcon suspendu : adresse du destinataire non encore validée dans un XML accepté.";
  if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV et ITT.";
  if(selected.some(r=>!r.photos.length))return $("exportStatus").textContent="Une réquisition n'a pas de justificatif.";
- if(!/^FR[0-9A-Z]{25}$/.test(iban))return $("exportStatus").textContent="Saisis une première fois l’IBAN actif de l’association (27 caractères commençant par FR).";
  if(!issue)return $("exportStatus").textContent="Saisis une date d'émission.";
  exportButton.disabled=true;$("exportStatus").textContent="Création des PDF et du XML…";
- try{const result=await generate(selected,issue,iban),url=URL.createObjectURL(new Blob([result.xml],{type:"application/xml"})),a=document.createElement("a");a.href=url;a.download="CHORUS_GROUPE_"+result.id+".xml";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);$("exportStatus").textContent="XML généré ("+selected.length+" ligne(s), "+selected.length+" PDF intégrés). Vérifier avant dépôt de test Chorus.";try{localStorage.setItem("chorus_iban_actif_v1",iban)}catch(e){} }
+ try{const result=await generate(selected,issue,iban),url=URL.createObjectURL(new Blob([result.xml],{type:"application/xml"})),a=document.createElement("a");a.href=url;a.download="CHORUS_GROUPE_"+result.id+".xml";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);$("exportStatus").textContent="XML généré ("+selected.length+" ligne(s), "+selected.length+" PDF intégrés). Vérifier avant dépôt de test Chorus."; }
  catch(e){$("exportStatus").textContent="Erreur : "+e.message}
  finally{exportButton.disabled=false}
 };

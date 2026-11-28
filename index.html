@@ -35,4 +35,109 @@ $("none").onclick=function(){rows.forEach(function(r){r.selected=false});render(
 $("export").onclick=function(){try{var selected=rows.filter(function(r){return r.selected});if(!selected.length){say("exportStatus","Sélectionne au moins une réquisition.");return}if(new Set(selected.map(function(r){return r.court})).size!==1){say("exportStatus","Un mémoire doit concerner un seul tribunal.");return}var obj={avertissement:"CONTROLE UNIQUEMENT — PAS UN XML CHORUS",dateEmission:$("issue").value,tribunal:selected[0].court,requisitions:selected.map(function(r){return {reference:r.ref,date:r.date,acte:r.act,montant:rates[r.act],nomsPieces:r.photos.map(function(f){return f.name})}})};var url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="CHORUS_CONTROLE.json";a.click();setTimeout(function(){URL.revokeObjectURL(url)},5000);say("exportStatus","Récapitulatif de contrôle téléchargé (sans photographies).")}catch(e){say("exportStatus","Erreur : "+e.message)}};
 var now=new Date(),date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");$("date").value=date;$("issue").value=date;updatePhotos();render();say("state","✓ Application chargée — les boutons et l'appareil photo peuvent être testés.");$("state").className="status ok";
 })();
+</script>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const exportButton=$("export");
+const info=document.createElement("div");
+info.innerHTML='<div class="grid"><div><label for="iban">IBAN actif de l’association (à saisir pour chaque export)</label><input id="iban" autocomplete="off" spellcheck="false" placeholder="FR…"><small>Non enregistré et jamais transmis à GitHub. Vérifier le compte actif dans Chorus.</small></div></div><p class="muted">Export XML FSO1120A avec pièces PDF intégrées dans des ZIP. Version expérimentale : contrôle et dépôt fictif avant toute utilisation réelle.</p>';
+exportButton.parentNode.parentNode.insertBefore(info,exportButton.parentNode);
+exportButton.textContent="Générer le XML avec justificatifs";
+const oldHint=$("exportStatus").nextElementSibling;
+if(oldHint)oldHint.textContent="Le fichier XML inclut les justificatifs. Compatibilité Chorus Pro non encore validée pour ce générateur : utiliser des dossiers fictifs jusqu’à validation.";
+const enc=new TextEncoder();
+const u16=n=>new Uint8Array([n&255,(n>>>8)&255]);
+const u32=n=>new Uint8Array([n&255,(n>>>8)&255,(n>>>16)&255,(n>>>24)&255]);
+const cat=(...parts)=>{let n=parts.reduce((s,p)=>s+p.length,0),b=new Uint8Array(n),o=0;parts.forEach(p=>{b.set(p,o);o+=p.length});return b};
+const crctable=Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
+const crc32=b=>{let c=0xffffffff;for(let v of b)c=crctable[(c^v)&255]^(c>>>8);return(c^0xffffffff)>>>0};
+function zip(name,data){const n=enc.encode(name),crc=crc32(data);const local=cat(u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(n.length),u16(0),n,data);const central=cat(u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(n.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(0),n);return cat(local,central,u32(0x06054b50),u16(0),u16(0),u16(1),u16(1),u32(central.length),u32(local.length),u16(0))}
+function b64(b){let s="";for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s)}
+async function makePDF(files){
+ const imgs=[];
+ for(const file of files){
+  if(file.type==="application/pdf"){if(files.length!==1)throw Error("PDF et photos mélangés : joindre seulement des photos ou un PDF unique.");return new Uint8Array(await file.arrayBuffer())}
+  if(!file.type.startsWith("image/"))throw Error("Fichier non image : "+file.name);
+  const url=URL.createObjectURL(file);
+  try{
+   const img=new Image();img.src=url;await img.decode();
+   const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+   const cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(img.naturalWidth*k));cv.height=Math.max(1,Math.round(img.naturalHeight*k));
+   const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);
+   const d=cv.toDataURL("image/jpeg",.76).split(",")[1];const raw=atob(d);const bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+   imgs.push({data:bytes,w:cv.width,h:cv.height});
+  }finally{URL.revokeObjectURL(url)}
+ }
+ if(!imgs.length)throw Error("Aucun justificatif");
+ const chunks=[],offsets=[];let pos=0;
+ function add(s){const a=typeof s==="string"?enc.encode(s):s;chunks.push(a);pos+=a.length}
+ function obj(i,s){offsets[i]=pos;add(i+" 0 obj\n"+s+"\nendobj\n")}
+ add("%PDF-1.4\n");
+ obj(1,"<< /Type /Catalog /Pages 2 0 R >>");
+ obj(2,"<< /Type /Pages /Kids ["+imgs.map((_,i)=>(3+i*3)+" 0 R").join(" ")+"] /Count "+imgs.length+" >>");
+ imgs.forEach((im,i)=>{
+  const p=3+i*3,imId=p+1,contentId=p+2,w=595,h=842,k=Math.min(w/im.w,h/im.h),iw=im.w*k,ih=im.h*k;
+  const command="q "+iw.toFixed(2)+" 0 0 "+ih.toFixed(2)+" "+((w-iw)/2).toFixed(2)+" "+((h-ih)/2).toFixed(2)+" cm /Im0 Do Q";
+  obj(p,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 "+imId+" 0 R >> >> /Contents "+contentId+" 0 R >>");
+  offsets[imId]=pos;add(imId+" 0 obj\n<< /Type /XObject /Subtype /Image /Width "+im.w+" /Height "+im.h+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+im.data.length+" >>\nstream\n");add(im.data);add("\nendstream\nendobj\n");
+  obj(contentId,"<< /Length "+enc.encode(command).length+" >>\nstream\n"+command+"\nendstream");
+ });
+ const xref=pos,nb=3+imgs.length*3;add("xref\n0 "+nb+"\n0000000000 65535 f \n");for(let i=1;i<nb;i++)add(String(offsets[i]).padStart(10,"0")+" 00000 n \n");
+ add("trailer << /Size "+nb+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF");
+ return cat(...chunks);
+}
+const escape=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const c=(tag,v)=>"<cbc:"+tag+">"+escape(v)+"</cbc:"+tag+">";
+const amt=(tag,v)=>'<cbc:'+tag+' currencyID="EUR">'+Number(v).toFixed(2)+'</cbc:'+tag+'>';
+const rates={gav:57.50,itt:80.50},codes={gav:"016601010514",itt:"016601010516"};
+function makeID(){const b=new Uint8Array(5);crypto.getRandomValues(b);return "AMSU"+new Date().getFullYear().toString().slice(-2)+Array.from(b,v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}
+function line(r,i){
+ const amount=rates[r.act],label=r.act==="gav"?"Examen médical de GAV - pénal - poursuite":"Examen médical victime / ITT - pénal - poursuite";
+ return "<cac:InvoiceLine>"+c("ID",i+1)+c("Note",r.ref)+c("InvoicedQuantity",1)+amt("LineExtensionAmount",amount)+
+ '<cac:TaxTotal>'+amt("TaxAmount",0)+'</cac:TaxTotal>'+
+ '<cac:Item>'+c("Description",codes[r.act])+c("Name",label)+'<cac:ClassifiedTaxCategory>'+c("Percent",0)+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>'+
+ '<cac:Price>'+amt("PriceAmount",amount)+c("BaseQuantity",1)+'</cac:Price>'+
+ '<cac:DeliveryTerms><cac:DeliveryLocation>'+c("ID","OFFICIER_POLICE_JUDICIAIRE")+c("Description","Officier de police judiciaire")+'<cac:ValidityPeriod>'+c("StartDate",r.date)+c("EndDate",r.date)+'</cac:ValidityPeriod></cac:DeliveryLocation></cac:DeliveryTerms></cac:InvoiceLine>';
+}
+async function generate(selected,issue,iban){
+ const court=selected[0].court,code=court==="chalon"?"DSJTJCS071":"DSJTJMA071",city=court==="chalon"?"CHALON-SUR-SAONE":"MACON";
+ const id=makeID(),total=selected.reduce((sum,r)=>sum+rates[r.act],0),dates=selected.map(r=>r.date).sort();
+ let docs="";
+ for(let i=0;i<selected.length;i++){
+  const r=selected[i],pdf=await makePDF(r.photos),name="PJ_AUT_L"+(i+1)+"_"+r.ref.replace(/[^A-Za-z0-9]/g,"_")+".pdf",z=zip(name,pdf);
+  docs+='<cac:AdditionalDocumentReference>'+c("ID",name)+c("DocumentTypeCode","application/pdf")+c("DocumentType","AUT")+
+  '<cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/zip" encodingCode="base64" filename="'+escape(name.replace(/\.pdf$/,".zip"))+'" format="zip">'+b64(z)+'</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>';
+ }
+ const xml='<?xml version="1.0" encoding="UTF-8"?>'+
+ '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cec="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2">'+
+ '<cec:UBLExtensions><cec:UBLExtension><cec:ExtensionContent><CategoryCode>A3</CategoryCode></cec:ExtensionContent></cec:UBLExtension></cec:UBLExtensions>'+
+ c("UBLVersionID","2.1")+c("ProfileID","FSO1120A")+c("ID",id)+c("UUID",id)+c("IssueDate",issue)+c("InvoiceTypeCode","380")+c("DocumentCurrencyCode","EUR")+c("LineCountNumeric",selected.length)+
+ '<cac:InvoicePeriod>'+c("StartDate",dates[0])+c("EndDate",dates[dates.length-1])+'</cac:InvoicePeriod>'+
+ '<cac:OrderReference>'+c("ID","R92")+'</cac:OrderReference>'+docs+
+ '<cac:AccountingSupplierParty>'+c("AdditionalAccountID","EXPERT_MEDICAL")+'<cac:Party><cac:PartyIdentification><cbc:ID schemeName="1">91978226800016</cbc:ID></cac:PartyIdentification><cac:PartyName>'+c("Name","ASSOCIATION DES MEDECINS DU SERVICE D URGENCE DU CENTRE HOSPITALIER WILLIAM MOREY")+'</cac:PartyName><cac:PostalAddress>'+c("CityName","CHALON-SUR-SAONE")+c("PostalZone","71100")+'<cac:AddressLine>'+c("Line","4 RUE CAPITAINE DRILLIEN")+'</cac:AddressLine><cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:PostalAddress></cac:Party></cac:AccountingSupplierParty>'+
+ '<cac:AccountingCustomerParty><cac:Party><cac:PartyIdentification><cbc:ID schemeName="1">11000201100044</cbc:ID></cac:PartyIdentification><cac:PartyName>'+c("Name","DSJPFGU021")+'</cac:PartyName><cac:PartyTaxScheme>'+c("CompanyID","FR29172101115")+'</cac:PartyTaxScheme></cac:Party></cac:AccountingCustomerParty>'+
+ '<cac:Delivery><cac:DeliveryLocation>'+c("ID",code)+c("Description",court==="chalon"?"Tribunal judiciaire de Chalon-sur-Saône":"Tribunal judiciaire de Mâcon")+'<cac:Address>'+c("CityName",city)+'<cac:Country>'+c("IdentificationCode","FR")+'</cac:Country></cac:Address></cac:DeliveryLocation></cac:Delivery>'+
+ '<cac:PaymentMeans>'+c("PaymentMeansCode","30")+'<cac:PayeeFinancialAccount>'+c("ID",iban)+'</cac:PayeeFinancialAccount></cac:PaymentMeans>'+
+ '<cac:TaxTotal>'+amt("TaxAmount",0)+'<cac:TaxSubtotal>'+amt("TaxableAmount",total)+amt("TaxAmount",0)+c("Percent",0)+'<cac:TaxCategory><cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>'+
+ '<cac:LegalMonetaryTotal>'+amt("LineExtensionAmount",total)+amt("TaxExclusiveAmount",total)+amt("TaxInclusiveAmount",total)+amt("PayableAmount",total)+'</cac:LegalMonetaryTotal>'+
+ selected.map(line).join("")+'</Invoice>';
+ const parsed=new DOMParser().parseFromString(xml,"application/xml");if(parsed.querySelector("parsererror"))throw Error("Le document XML produit n'est pas bien formé");
+ return {id,xml};
+}
+exportButton.onclick=async function(){
+ const selected=rows.filter(r=>r.selected),iban=$("iban").value.replace(/\s+/g,"").toUpperCase(),issue=$("issue").value;
+ if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
+ if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
+ if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV et ITT.";
+ if(selected.some(r=>!r.photos.length))return $("exportStatus").textContent="Une réquisition n'a pas de justificatif.";
+ if(!/^FR[0-9A-Z]{25}$/.test(iban))return $("exportStatus").textContent="Saisis l’IBAN actif de l’association (27 caractères commençant par FR).";
+ if(!issue)return $("exportStatus").textContent="Saisis une date d'émission.";
+ exportButton.disabled=true;$("exportStatus").textContent="Création des PDF et du XML…";
+ try{const result=await generate(selected,issue,iban),url=URL.createObjectURL(new Blob([result.xml],{type:"application/xml"})),a=document.createElement("a");a.href=url;a.download="CHORUS_ESSAI_"+result.id+".xml";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);$("exportStatus").textContent="XML généré ("+selected.length+" ligne(s), "+selected.length+" PDF intégrés). Vérifier avant dépôt de test Chorus.";$("iban").value=""}
+ catch(e){$("exportStatus").textContent="Erreur : "+e.message}
+ finally{exportButton.disabled=false}
+};
+})();
 </script></body></html>

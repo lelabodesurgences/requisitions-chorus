@@ -42,7 +42,7 @@ var now=new Date(),date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"
 const $=id=>document.getElementById(id);
 const exportButton=$("export");
 const info=document.createElement("div");
-info.innerHTML='<div class="grid"><div><label for="iban">IBAN actif de l’association (à saisir pour chaque export)</label><input id="iban" autocomplete="off" spellcheck="false" placeholder="FR…"><small>Non enregistré et jamais transmis à GitHub. Vérifier le compte actif dans Chorus.</small></div></div><p class="muted">Export XML FSO1120A avec pièces PDF intégrées dans des ZIP. Version expérimentale : contrôle et dépôt fictif avant toute utilisation réelle.</p>';
+info.innerHTML='<div class="grid"><div><label for="iban">IBAN actif de l’association (enregistré sur cet iPad)</label><input id="iban" autocomplete="off" spellcheck="false" placeholder="FR…"><small>Enregistré uniquement dans Safari sur cet appareil, jamais transmis à GitHub. Une seule saisie initiale est nécessaire. Attention : le stockage local du navigateur n’est pas chiffré et peut être effacé.</small></div></div><p class="muted">Export XML FSO1120A avec pièces PDF intégrées dans des ZIP. Version expérimentale : contrôle et dépôt fictif avant toute utilisation réelle.</p>';
 exportButton.parentNode.parentNode.insertBefore(info,exportButton.parentNode);
 exportButton.textContent="Générer le XML avec justificatifs";
 const oldHint=$("exportStatus").nextElementSibling;
@@ -126,16 +126,17 @@ async function generate(selected,issue,iban){
  const parsed=new DOMParser().parseFromString(xml,"application/xml");if(parsed.querySelector("parsererror"))throw Error("Le document XML produit n'est pas bien formé");
  return {id,xml};
 }
+try{$("iban").value=localStorage.getItem("chorus_iban_actif_v1")||""}catch(e){};
 exportButton.onclick=async function(){
  const selected=rows.filter(r=>r.selected),iban=$("iban").value.replace(/\s+/g,"").toUpperCase(),issue=$("issue").value;
  if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
  if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
  if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV et ITT.";
  if(selected.some(r=>!r.photos.length))return $("exportStatus").textContent="Une réquisition n'a pas de justificatif.";
- if(!/^FR[0-9A-Z]{25}$/.test(iban))return $("exportStatus").textContent="Saisis l’IBAN actif de l’association (27 caractères commençant par FR).";
+ if(!/^FR[0-9A-Z]{25}$/.test(iban))return $("exportStatus").textContent="Saisis une première fois l’IBAN actif de l’association (27 caractères commençant par FR).";
  if(!issue)return $("exportStatus").textContent="Saisis une date d'émission.";
  exportButton.disabled=true;$("exportStatus").textContent="Création des PDF et du XML…";
- try{const result=await generate(selected,issue,iban),url=URL.createObjectURL(new Blob([result.xml],{type:"application/xml"})),a=document.createElement("a");a.href=url;a.download="CHORUS_ESSAI_"+result.id+".xml";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);$("exportStatus").textContent="XML généré ("+selected.length+" ligne(s), "+selected.length+" PDF intégrés). Vérifier avant dépôt de test Chorus.";$("iban").value=""}
+ try{const result=await generate(selected,issue,iban),url=URL.createObjectURL(new Blob([result.xml],{type:"application/xml"})),a=document.createElement("a");a.href=url;a.download="CHORUS_ESSAI_"+result.id+".xml";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);$("exportStatus").textContent="XML généré ("+selected.length+" ligne(s), "+selected.length+" PDF intégrés). Vérifier avant dépôt de test Chorus.";try{localStorage.setItem("chorus_iban_actif_v1",iban)}catch(e){} }
  catch(e){$("exportStatus").textContent="Erreur : "+e.message}
  finally{exportButton.disabled=false}
 };

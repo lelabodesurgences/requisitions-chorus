@@ -7,7 +7,7 @@
 <div><label for="ref">Référence de procédure</label><input id="ref" placeholder="2026/2642"></div>
 <div><label for="date">Date de prestation</label><input id="date" type="date"></div>
 <div><label for="court">Juridiction</label><select id="court"><option value="chalon">TJ Chalon-sur-Saône</option><option value="macon">TJ Mâcon</option></select></div>
-<div><label for="act">Acte réalisé</label><select id="act"><option value="gav">GAV — 57,50 €</option><option value="itt">ITT — 80,50 €</option><option value="pj">Prélèvement jour — 34,50 €</option><option value="pn">Prélèvement nuit — 45,17 €</option><option value="pfd">Prélèvement férié jour — 42,12 €</option><option value="pfn">Prélèvement férié nuit — 52,79 €</option></select></div></div>
+<div><label for="act">Acte réalisé</label><select id="act"><option value="gav">GAV — 57,50 €</option><option value="itt">ITT — 80,50 €</option><option value="gavpro">Prolongation de garde à vue — 46,00 €</option><option value="pj">Prélèvement jour — 34,50 €</option><option value="pn">Prélèvement nuit — 45,17 €</option><option value="pfd">Prélèvement férié jour — 42,12 €</option><option value="pfn">Prélèvement férié nuit — 52,79 €</option></select></div></div>
 <h4>Justificatifs</h4><p class="muted">Sur iPad, prends une photo à la fois. Chaque prise de vue s'ajoute à la liste ci-dessous.</p>
 <div class="row"><button id="cameraBtn" type="button">Prendre une photo</button><button id="filesBtn" type="button" class="secondary">Choisir des fichiers</button><input id="camera" type="file" accept="image/*" capture="environment" style="display:none"><input id="files" type="file" accept="image/*,.pdf,application/pdf" multiple style="display:none"></div>
 <p id="countPhotos"><strong>0 justificatif</strong></p><ol id="photos"></ol><div class="row"><button id="add" type="button">+ Ajouter la réquisition</button><button id="clear" class="secondary" type="button">Effacer le formulaire</button></div><p id="addStatus" role="status"></p></section>
@@ -17,7 +17,7 @@
 (function(){
 "use strict";
 var $=function(id){return document.getElementById(id)}, photos=[],rows=[]; window.__chorusPreparedRows=rows;
-var rates={gav:57.5,itt:80.5,pj:34.5,pn:45.17,pfd:42.12,pfn:52.79},names={gav:"GAV",itt:"ITT",pj:"Prélèvement jour",pn:"Prélèvement nuit",pfd:"Prélèvement férié jour",pfn:"Prélèvement férié nuit"};
+var rates={gav:57.5,itt:80.5,gavpro:46,pj:34.5,pn:45.17,pfd:42.12,pfn:52.79},names={gav:"GAV",itt:"ITT",gavpro:"Prolongation GAV",pj:"Prélèvement jour",pn:"Prélèvement nuit",pfd:"Prélèvement férié jour",pfn:"Prélèvement férié nuit"};
 function money(n){return n.toLocaleString("fr-FR",{style:"currency",currency:"EUR"})}
 function say(id,t){$(id).textContent=t}
 function updatePhotos(){say("countPhotos",photos.length+" justificatif(s) ajouté(s)");var list=$("photos");list.textContent="";photos.forEach(function(f,i){var li=document.createElement("li"),s=document.createElement("span"),b=document.createElement("button");s.textContent=f.name+" ("+Math.round(f.size/1024)+" Ko) ";b.textContent="Retirer";b.className="secondary";b.type="button";b.onclick=function(){photos.splice(i,1);updatePhotos()};li.append(s,b);list.append(li)})}
@@ -92,7 +92,7 @@ async function makePDF(files){
 const escape=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const c=(tag,v)=>"<cbc:"+tag+">"+escape(v)+"</cbc:"+tag+">";
 const amt=(tag,v)=>'<cbc:'+tag+' currencyID="EUR">'+Number(v).toFixed(2)+'</cbc:'+tag+'>';
-const rates={gav:57.50,itt:80.50},codes={gav:"016601010514",itt:"016601010516"};
+const rates={gav:57.50,itt:80.50,gavpro:46.00},codes={gav:"016601010514",itt:"016601010516"};
 // Compte actif issu du XML groupé intégré. Cette valeur est visible dans le dépôt public.
 const ASSOCIATION_IBAN="FR7616958000018152617717732";
 // Référence métier : CHORUS_GROUPE_3_REQUISITIONS_MODELE_VALIDE.xml, intégré dans Chorus Pro le 28/11/2026.
@@ -139,6 +139,7 @@ exportButton.onclick=async function(){
  if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
  if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
  if(selected[0].court!=="chalon")return $("exportStatus").textContent="Export Mâcon suspendu : adresse du destinataire non encore validée dans un XML accepté.";
+ if(selected.some(r=>r.act==="gavpro"))return $("exportStatus").textContent="Prolongation GAV : tarif 46 € vérifié, mais code de prestation Chorus Pro non encore confirmé. Export suspendu pour éviter un rejet.";
  if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV et ITT.";
  if(selected.some(r=>!r.photos.length))return $("exportStatus").textContent="Une réquisition n'a pas de justificatif.";
  if(!issue)return $("exportStatus").textContent="Saisis une date d'émission.";

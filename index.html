@@ -92,14 +92,14 @@ async function makePDF(files){
 const escape=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const c=(tag,v)=>"<cbc:"+tag+">"+escape(v)+"</cbc:"+tag+">";
 const amt=(tag,v)=>'<cbc:'+tag+' currencyID="EUR">'+Number(v).toFixed(2)+'</cbc:'+tag+'>';
-const rates={gav:57.50,itt:80.50,gavpro:46.00},codes={gav:"016601010514",itt:"016601010516"};
+const rates={gav:57.50,itt:80.50,gavpro:46.00},codes={gav:"016601010514",itt:"016601010516",gavpro:"016601010514"};
 // Compte actif issu du XML groupé intégré. Cette valeur est visible dans le dépôt public.
 const ASSOCIATION_IBAN="FR7616958000018152617717732";
 // Référence métier : CHORUS_GROUPE_3_REQUISITIONS_MODELE_VALIDE.xml, intégré dans Chorus Pro le 28/11/2026.
 // Ne pas modifier les blocs UBL ci-dessous sans comparaison avec ce XML validé.
 function makeID(){const b=new Uint8Array(5);crypto.getRandomValues(b);return "AMSU"+new Date().getFullYear().toString().slice(-2)+Array.from(b,v=>v.toString(16).padStart(2,"0")).join("").toUpperCase()}
 function line(r,i){
- const amount=rates[r.act],label=r.act==="gav"?"Examen médical de GAV - pénal - poursuite":"Examen médical victime / ITT - pénal - poursuite";
+ const amount=rates[r.act],label=(r.act==="gav"||r.act==="gavpro")?"Examen médical de GAV - pénal - poursuite":"Examen médical victime / ITT - pénal - poursuite";
  return "<cac:InvoiceLine>"+c("ID",i+1)+c("Note",r.ref)+c("InvoicedQuantity",1)+amt("LineExtensionAmount",amount)+
  '<cac:DocumentReference>'+c("ID","")+'</cac:DocumentReference>'+
  '<cac:TaxTotal>'+amt("TaxAmount",0)+'<cac:TaxSubtotal>'+amt("TaxableAmount",amount)+amt("TaxAmount",0)+'<cac:TaxCategory>'+c("Percent",0)+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>'+
@@ -139,8 +139,7 @@ exportButton.onclick=async function(){
  if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
  if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
  if(selected[0].court!=="chalon")return $("exportStatus").textContent="Export Mâcon suspendu : adresse du destinataire non encore validée dans un XML accepté.";
- if(selected.some(r=>r.act==="gavpro"))return $("exportStatus").textContent="Prolongation GAV : tarif 46 € vérifié, mais code de prestation Chorus Pro non encore confirmé. Export suspendu pour éviter un rejet.";
- if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV et ITT.";
+ if(selected.some(r=>!rates[r.act]))return $("exportStatus").textContent="Codes de prélèvement non vérifiés : export limité aux GAV, prolongations GAV et ITT.";
  if(selected.some(r=>!r.photos.length))return $("exportStatus").textContent="Une réquisition n'a pas de justificatif.";
  if(!issue)return $("exportStatus").textContent="Saisis une date d'émission.";
  exportButton.disabled=true;$("exportStatus").textContent="Création des PDF et du XML…";

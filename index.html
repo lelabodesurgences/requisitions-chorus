@@ -11,8 +11,8 @@
 <h4>Justificatifs</h4><p class="muted">Sur iPad, prends une photo à la fois. Chaque prise de vue s'ajoute à la liste ci-dessous.</p>
 <div class="row"><button id="cameraBtn" type="button">Prendre une photo</button><button id="filesBtn" type="button" class="secondary">Choisir des fichiers</button><input id="camera" type="file" accept="image/*" capture="environment" style="display:none"><input id="files" type="file" accept="image/*,.pdf,application/pdf" multiple style="display:none"></div>
 <p id="countPhotos"><strong>0 justificatif</strong></p><ol id="photos"></ol><div class="row"><button id="add" type="button">+ Ajouter la réquisition</button><button id="clear" class="secondary" type="button">Effacer le formulaire</button></div><p id="addStatus" role="status"></p></section>
-<section class="card"><h3>Réquisitions préparées : <span id="nb">0</span></h3><div class="row"><button id="all" class="secondary">Tout sélectionner</button><button id="none" class="secondary">Tout désélectionner</button><button id="resetSession" class="secondary" type="button">Terminer et effacer la session</button></div><div class="scroll"><table><thead><tr><th>Choix</th><th>Référence</th><th>Date</th><th>Tribunal</th><th>Acte</th><th>Montant</th><th>Pièces</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
-<section class="card"><h3>Préparer un mémoire groupé</h3><p><strong id="summary">0 réquisition — 0,00 €</strong></p><div class="grid"><div><label for="issue">Date d'émission</label><input id="issue" type="date"></div></div><div class="row"><button id="export" type="button">Exporter le récapitulatif de test</button></div><p id="exportStatus" role="status"></p><p class="muted">Cette version permet de vérifier les photos et l'enregistrement sur Safari. Le récapitulatif exporté est un fichier JSON de contrôle, pas un XML à déposer sur Chorus Pro. Le générateur XML avec PDF devra être réintégré après validation de l'interface.</p></section>
+<section class="card"><h3>Réquisitions préparées : <span id="nb">0</span></h3><p id="xmlSize" class="muted" role="status"></p><div class="row"><button id="all" class="secondary">Tout sélectionner</button><button id="none" class="secondary">Tout désélectionner</button><button id="resetSession" class="secondary" type="button">Terminer et effacer la session</button></div><div class="scroll"><table><thead><tr><th>Choix</th><th>Référence</th><th>Date</th><th>Tribunal</th><th>Acte</th><th>Montant</th><th>Pièces</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section class="card"><h3>Préparer un mémoire groupé</h3><p><strong id="summary">0 réquisition — 0,00 €</strong></p><div class="grid"><div><label for="issue">Date d'émission</label><input id="issue" type="date"></div></div><div class="row"><button id="export" type="button">Exporter le récapitulatif de test</button></div><p id="exportStatus" role="status"></p><ul id="xmlDownloads" hidden></ul><p class="muted">Cette version permet de vérifier les photos et l'enregistrement sur Safari. Le récapitulatif exporté est un fichier JSON de contrôle, pas un XML à déposer sur Chorus Pro. Le générateur XML avec PDF devra être réintégré après validation de l'interface.</p></section>
 </main><script>
 (function(){
 "use strict";
@@ -27,7 +27,7 @@ $("filesBtn").onclick=function(){$("files").click()};
 $("camera").onchange=function(){receive(this)};
 $("files").onchange=function(){receive(this)};
 function render(){say("nb",rows.length);var body=$("rows");body.textContent="";rows.forEach(function(r,i){var tr=document.createElement("tr");function cell(t){var td=document.createElement("td");td.textContent=t;tr.append(td);return td}var td=cell("");var check=document.createElement("input");check.type="checkbox";check.checked=r.selected;check.onchange=function(){r.selected=this.checked;summary()};td.append(check);cell(r.ref);cell(r.date);cell(r.court==="chalon"?"Chalon":"Mâcon");cell(names[r.act]);cell(money(rates[r.act]));cell(r.photos.length+" photo(s)");td=cell("");var b=document.createElement("button");b.className="secondary";b.textContent="Retirer";b.onclick=function(){rows.splice(i,1);render()};td.append(b);body.append(tr)});summary()}
-function summary(){var s=rows.filter(function(r){return r.selected});say("summary",s.length+" réquisition(s) — "+money(s.reduce(function(a,r){return a+rates[r.act]},0)))}
+function summary(){var s=rows.filter(function(r){return r.selected});say("summary",s.length+" réquisition(s) — "+money(s.reduce(function(a,r){return a+rates[r.act]},0)));document.dispatchEvent(new Event("chorus-selection-change"))}
 $("add").onclick=function(){try{var ref=$("ref").value.trim(),date=$("date").value;if(!ref||!date){say("addStatus","Référence et date obligatoires.");return}if(!photos.length){say("addStatus","Ajoute au moins un justificatif.");return}rows.push({ref:ref,date:date,court:$("court").value,act:$("act").value,photos:photos.slice(),selected:true});photos=[];$("ref").value="";updatePhotos();render();say("addStatus","✓ Réquisition "+ref+" ajoutée au tableau ("+rows.length+" au total).");$("nb").scrollIntoView({block:"center",behavior:"smooth"})}catch(e){say("addStatus","Erreur d'ajout : "+e.message)}};
 $("clear").onclick=function(){$("ref").value="";photos=[];updatePhotos();say("addStatus","Formulaire effacé.")};
 $("all").onclick=function(){rows.forEach(function(r){r.selected=true});render()};
@@ -107,15 +107,18 @@ function line(r,i){
  '<cac:Price>'+amt("PriceAmount",amount)+c("BaseQuantity",1)+'</cac:Price>'+
  '<cac:DeliveryTerms><cac:DeliveryLocation>'+c("ID","OFFICIER_POL_JUD")+c("Description","Officier de Police Judiciaire")+'<cac:ValidityPeriod>'+c("StartDate",r.date)+c("EndDate",r.date)+'</cac:ValidityPeriod></cac:DeliveryLocation></cac:DeliveryTerms></cac:InvoiceLine>';
 }
-async function generate(selected,issue,iban){
- const court=selected[0].court,code=court==="chalon"?"DSJTJCS071":"DSJTJMA071",city=court==="chalon"?"CHALON-SUR-SAONE":"MACON";
- const id=makeID(),total=selected.reduce((sum,r)=>sum+rates[r.act],0),dates=selected.map(r=>r.date).sort();
- let docs="";
- for(let i=0;i<selected.length;i++){
-  const r=selected[i],pdf=await makePDF(r.photos),name="PJ_AUT_L"+(i+1)+"_"+r.ref.replace(/[^A-Za-z0-9]/g,"_")+".pdf",z=zip(name,pdf);
-  docs+='<cac:AdditionalDocumentReference>'+c("ID",name)+c("DocumentTypeCode","application/pdf")+c("DocumentType","AUT")+
-  '<cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/zip" encodingCode="base64" filename="'+escape(name.replace(/\.pdf$/,".zip"))+'" format="zip">'+b64(z)+'</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>';
- }
+function attachmentName(row, index) {
+ return "PJ_AUT_L" + (index + 1) + "_" + row.ref.replace(/[^A-Za-z0-9]/g, "_") + ".pdf";
+}
+function attachmentXML(name, base64) {
+ return '<cac:AdditionalDocumentReference>' + c("ID",name) + c("DocumentTypeCode","application/pdf") + c("DocumentType","AUT") +
+  '<cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/zip" encodingCode="base64" filename="' +
+  escape(name.replace(/\.pdf$/,".zip")) + '" format="zip">' + base64 +
+  '</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>';
+}
+function buildXML(selected, issue, iban, id, docs) {
+ const court=selected[0].court,code=court==="chalon"?"DSJTJCS071":"DSJTJMA071";
+ const total=selected.reduce((sum,r)=>sum+rates[r.act],0),dates=selected.map(r=>r.date).sort();
  const xml='<?xml version="1.0" encoding="UTF-8"?>'+
  '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cec="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2">'+
  '<cec:UBLExtensions><cec:UBLExtension><cec:ExtensionContent><CategoryCode>A3</CategoryCode></cec:ExtensionContent></cec:UBLExtension></cec:UBLExtensions>'+
@@ -130,21 +133,210 @@ async function generate(selected,issue,iban){
  '<cac:TaxTotal>'+amt("TaxAmount",0)+'<cac:TaxSubtotal>'+amt("TaxableAmount",total)+amt("TaxAmount",0)+c("Percent",0)+'<cac:TaxCategory>'+c("Percent",0)+'<cac:TaxScheme>'+c("TaxTypeCode","TVA2")+'</cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>'+
  '<cac:LegalMonetaryTotal>'+amt("LineExtensionAmount",total)+amt("TaxExclusiveAmount",total)+amt("TaxInclusiveAmount",total)+amt("PayableAmount",total)+'</cac:LegalMonetaryTotal>'+
  selected.map(line).join("")+'</Invoice>';
- const parsed=new DOMParser().parseFromString(xml,"application/xml");if(parsed.querySelector("parsererror"))throw Error("Le document XML produit n'est pas bien formé");
- return {id,xml};
+ return xml;
 }
 
-exportButton.onclick=async function(){
- const selected=(window.__chorusPreparedRows||[]).filter(r=>r.selected),iban=ASSOCIATION_IBAN,issue=$("issue").value;
- if(!selected.length)return $("exportStatus").textContent="Sélectionne au moins une réquisition.";
- if(new Set(selected.map(r=>r.court)).size!==1)return $("exportStatus").textContent="Sélectionne un seul tribunal par mémoire.";
- if(selected[0].court!=="chalon")return $("exportStatus").textContent="Export Mâcon suspendu : adresse du destinataire non encore validée dans un XML accepté.";
- if(selected.some(r=>!r.photos.length))return $("exportStatus").textContent="Une réquisition n'a pas de justificatif.";
- if(!issue)return $("exportStatus").textContent="Saisis une date d'émission.";
- exportButton.disabled=true;$("exportStatus").textContent="Création des PDF et du XML…";
- try{const result=await generate(selected,issue,iban),url=URL.createObjectURL(new Blob([result.xml],{type:"application/xml"})),a=document.createElement("a");a.href=url;a.download="CHORUS_GROUPE_"+result.id+".xml";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);$("exportStatus").textContent="XML généré ("+selected.length+" ligne(s), "+selected.length+" PDF intégrés). Vérifier avant dépôt de test Chorus."; }
- catch(e){$("exportStatus").textContent="Erreur : "+e.message}
- finally{exportButton.disabled=false}
+const MAX_XML_BYTES = 13_000_000;
+const TARGET_XML_BYTES = 12_500_000;
+const SIZE_CHECK_ID = "AMSU000000000000";
+const ZIP_HEADER_BYTES = 98; // 30 local + 46 central + 22 end, plus the filename in both headers.
+const formatMB = bytes => (bytes / 1_000_000).toLocaleString("fr-FR", {
+ maximumFractionDigits: 3,
+ minimumFractionDigits: 2
+}) + " Mo";
+const pdfCache = new WeakMap();
+const downloads = $("xmlDownloads");
+const exportStatus = $("exportStatus");
+let downloadUrls = [];
+let selectionRevision = 0;
+let previewRunning = false;
+let exporting = false;
+
+function selectedRows() {
+ return (window.__chorusPreparedRows || []).filter(row => row.selected);
+}
+
+function checkSelection(selected) {
+ if (!selected.length) return "Sélectionne au moins une réquisition.";
+ if (new Set(selected.map(row => row.court)).size !== 1) return "Sélectionne un seul tribunal par mémoire.";
+ if (selected[0].court !== "chalon") return "Export Mâcon suspendu : adresse du destinataire non encore validée dans un XML accepté.";
+ if (selected.some(row => !row.photos.length)) return "Une réquisition n’a pas de justificatif.";
+ return "";
+}
+
+function getPDF(row) {
+ if (!pdfCache.has(row)) {
+  const pdf = makePDF(row.photos).catch(error => {
+   pdfCache.delete(row);
+   throw Error("Réquisition " + row.ref + " — " + error.message);
+  });
+  pdfCache.set(row, pdf);
+ }
+ return pdfCache.get(row);
+}
+
+async function prepareRows(selected, revision) {
+ const prepared = [];
+ for (const row of selected) {
+  if (revision !== selectionRevision) return null;
+  prepared.push({row, pdf: await getPDF(row)});
+ }
+ return revision === selectionRevision ? prepared : null;
+}
+
+function measureLot(entries, issue) {
+ const rows = entries.map(entry => entry.row);
+ let size = enc.encode(buildXML(rows, issue, ASSOCIATION_IBAN, SIZE_CHECK_ID, "")).length;
+ for (const [index, entry] of entries.entries()) {
+  const name = attachmentName(entry.row, index);
+  const zipBytes = entry.pdf.length + ZIP_HEADER_BYTES + 2 * enc.encode(name).length;
+  size += enc.encode(attachmentXML(name, "")).length + 4 * Math.ceil(zipBytes / 3);
+ }
+ return size;
+}
+
+function planLots(prepared, issue) {
+ const lots = [];
+ let entries = [];
+ let size = 0;
+ for (const entry of prepared) {
+  const candidate = [...entries, entry];
+  const candidateSize = measureLot(candidate, issue);
+  if (entries.length && candidateSize > TARGET_XML_BYTES) {
+   lots.push({entries, size});
+   entries = [entry];
+   size = measureLot(entries, issue);
+  } else {
+   entries = candidate;
+   size = candidateSize;
+  }
+  if (size >= MAX_XML_BYTES) {
+   throw Error("La réquisition " + entry.row.ref + " atteint " + formatMB(size) +
+    " à elle seule. Allège son justificatif avant de générer les XML.");
+  }
+ }
+ if (entries.length) lots.push({entries, size});
+ return lots;
+}
+
+function describeLots(lots) {
+ const totalSize = lots.reduce((sum, lot) => sum + lot.size, 0);
+ if (lots.length === 1) return "1 XML prévu de " + formatMB(totalSize) + " · Limite Chorus Pro de 13 Mo par fichier.";
+ const sizes = lots.map((lot, i) => "lot " + (i + 1) + " (" + formatMB(lot.size) + ")").join(", ");
+ return lots.length + " XML prévus · " + formatMB(totalSize) + " au total · " + sizes +
+  ". Limite Chorus Pro de 13 Mo par fichier.";
+}
+
+function clearDownloads() {
+ downloadUrls.forEach(url => URL.revokeObjectURL(url));
+ downloadUrls = [];
+ downloads.replaceChildren();
+ downloads.hidden = true;
+}
+
+async function refreshSize() {
+ if (previewRunning) return;
+ previewRunning = true;
+ let revision;
+ try {
+  do {
+   revision = selectionRevision;
+   const selected = selectedRows();
+   const validation = checkSelection(selected);
+   const issue = $("issue").value;
+   const display = $("xmlSize");
+   if (validation || !issue) {
+    display.textContent = selected.length ? validation || "Saisis une date d’émission." : "Limite Chorus Pro de 13 Mo par fichier XML.";
+    continue;
+   }
+   display.textContent = "Calcul de la taille XML des réquisitions sélectionnées…";
+   try {
+    const prepared = await prepareRows(selected, revision);
+    if (prepared) display.textContent = describeLots(planLots(prepared, issue));
+   } catch (error) {
+    if (revision === selectionRevision) display.textContent = error.message;
+   }
+  } while (revision !== selectionRevision);
+ } finally {
+  previewRunning = false;
+ }
+}
+
+function selectionChanged() {
+ selectionRevision += 1;
+ clearDownloads();
+ exportStatus.textContent = "";
+ void refreshSize();
+}
+
+function createLot(lot, issue, id) {
+ const selected = lot.entries.map(entry => entry.row);
+ const docs = lot.entries.map(({row, pdf}, index) => {
+  const name = attachmentName(row, index);
+  return attachmentXML(name, b64(zip(name, pdf)));
+ }).join("");
+ const xml = buildXML(selected, issue, ASSOCIATION_IBAN, id, docs);
+ const blob = new Blob([xml], {type: "application/xml"});
+ if (blob.size >= MAX_XML_BYTES || blob.size !== lot.size) {
+  throw Error("La taille du XML généré ne correspond pas au calcul. Aucun fichier n’a été exporté.");
+ }
+ if (new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")) {
+  throw Error("Le document XML produit n’est pas bien formé.");
+ }
+ return {blob, id, count: selected.length};
+}
+
+document.addEventListener("chorus-selection-change", selectionChanged);
+$("issue").addEventListener("change", selectionChanged);
+exportButton.onclick = async function () {
+ if (exporting) return;
+ const selected = selectedRows();
+ const issue = $("issue").value;
+ const validation = checkSelection(selected);
+ if (validation || !issue) {
+  exportStatus.textContent = validation || "Saisis une date d’émission.";
+  return;
+ }
+
+ const revision = selectionRevision;
+ clearDownloads();
+ exporting = true;
+ exportButton.disabled = true;
+ exportStatus.textContent = "Création des PDF et des XML…";
+ try {
+  const prepared = await prepareRows(selected, revision);
+  if (!prepared) return;
+  const usedIds = new Set();
+  const results = planLots(prepared, issue).map(lot => {
+   let id;
+   do { id = makeID(); } while (usedIds.has(id));
+   usedIds.add(id);
+   return createLot(lot, issue, id);
+  });
+  for (const [index, {blob, id, count}] of results.entries()) {
+   const link = document.createElement("a");
+   link.href = URL.createObjectURL(blob);
+   downloadUrls.push(link.href);
+   link.download = "CHORUS_GROUPE_" + id + ".xml";
+   link.textContent = "Télécharger le fichier XML " + (index + 1) + " (" + count + " réquisition(s), " + formatMB(blob.size) + ")";
+   const item = document.createElement("li");
+   item.append(link);
+   downloads.append(item);
+  }
+  downloads.hidden = false;
+  exportStatus.textContent = results.length === 1 ? "Le XML est prêt au téléchargement." :
+   results.length + " XML prêts à télécharger et à déposer séparément dans Chorus Pro.";
+  if (results.length === 1) downloads.querySelector("a").click();
+ } catch (error) {
+  if (revision === selectionRevision) {
+   clearDownloads();
+   exportStatus.textContent = "Erreur — " + error.message;
+  }
+ } finally {
+  exporting = false;
+  exportButton.disabled = false;
+ }
 };
+void refreshSize();
 })();
 </script></body></html>

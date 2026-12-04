@@ -1,4 +1,4 @@
-# Référence validée Chorus Pro — 28 novembre 2026
+# Exports intégrés dans Chorus Pro
 
 **Fichier de référence local (NE PAS publier : contient les justificatifs) :** `CHORUS_GROUPE_3_REQUISITIONS_MODELE_VALIDE.xml`.
 **Confirmation utilisateur :** flux intégré dans Chorus Pro, 3 réquisitions GAV TJ Chalon-sur-Saône, total 172,50 €, 3 justificatifs PDF encapsulés individuellement dans des ZIP base64.
@@ -15,7 +15,11 @@ Le modèle validé contient notamment :
 - `InvoiceLine/DocumentReference`, `TaxTotal/TaxSubtotal`, `DeliveryTerms/DeliveryLocation/ID=OFFICIER_POL_JUD`
 - `AdditionalDocumentReference` de type `AUT` avec ZIP base64 contenant un PDF par réquisition
 
-**Limites de la preuve :** l'intégration de 3 GAV Chalon ne prouve pas l'acceptation d'un lot ITT, prélèvement ou Mâcon. Mâcon doit rester bloqué tant que son adresse exacte et un modèle accepté ne sont pas établis. Ne jamais intégrer les photos, les références personnelles, ou les coordonnées bancaires dans ce dépôt public.
+## TJ de Mâcon — 4 décembre 2026
+
+**Confirmation utilisateur :** un flux XML groupé pour le TJ de Mâcon est passé au statut « Intégré » dans Chorus Pro, sans erreur. Le générateur utilise le code juridiction `DSJTJMA071`, le destinataire `DSJPFGU021` et l’adresse figurant pour Mâcon dans l’annexe Chorus Pro V2.11.
+
+Préparer un flux par tribunal. Le résultat confirme l’intégration des lots déposés. Conserver les XML réels et leurs justificatifs hors de ce dépôt public.
 
 ## Contrôle obligatoire avant nouvelle livraison
 1. Syntaxe JavaScript des scripts, XML bien formé et validation UBL/XSD si possible.
